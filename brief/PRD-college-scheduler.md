@@ -198,7 +198,7 @@ Semua fungsi di atas tercantum di README repo acuan.
 Pesan error berbahasa Indonesia, ditampilkan di dekat kolom yang salah.
 
 ### 9.2 Aturan Bisnis Umum
-- BR-1: Semua data disimpan lokal; tidak ada komunikasi ke server.
+- BR-1: Data utama disimpan secara lokal di SQLite (*offline-first*); aplikasi tetap berfungsi penuh tanpa koneksi internet. Dukungan komunikasi Web Service (REST API/Retrofit) ditambahkan secara opsional untuk sinkronisasi data ke server *(diperbarui dari aturan awal offline-only pada fase BE-08)*.
 - BR-2: Penghapusan item selalu didahului dialog konfirmasi.
 - BR-3: Status selesai bersifat per item dan tersimpan permanen.
 - BR-4: Bahasa antarmuka Indonesia `[ASUMSI]`; semua teks berada di `strings.xml`.
