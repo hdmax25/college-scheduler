@@ -165,6 +165,14 @@
     <string name="btn_add_first_overview">Tambah Item Sekarang</string>
     <string name="content_description_check_overview">Tandai status selesai item</string>
 
+    <!-- Sinkronisasi Web Service (BE-09) -->
+    <string name="action_sync">Sinkronkan</string>
+    <string name="sync_in_progress">Menyinkronkan data…</string>
+    <string name="sync_success">Sinkronisasi berhasil</string>
+    <string name="sync_error_offline">Tidak ada koneksi internet. Data tetap tersimpan secara lokal.</string>
+    <string name="sync_error_server_unreachable">Server tidak terjangkau. Data tetap tersimpan secara lokal.</string>
+    <string name="sync_error_failed">Sinkronisasi gagal (kode %1$d)</string>
+
     <!-- Hari Kuliah (dipakai di dialog pilih hari) -->
     <string-array name="days_of_week">
         <item>Senin</item>

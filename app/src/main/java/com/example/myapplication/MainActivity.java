@@ -1,6 +1,7 @@
 package com.example.myapplication;
 
 import android.os.Bundle;
+import android.widget.Toast;
 
 import androidx.activity.EdgeToEdge;
 import androidx.activity.OnBackPressedCallback;
@@ -10,10 +11,13 @@ import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.fragment.app.Fragment;
 
+import com.example.myapplication.data.remote.SyncManager;
+import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.bottomnavigation.BottomNavigationView;
 
 public class MainActivity extends AppCompatActivity {
 
+    private MaterialToolbar toolbarMain;
     private BottomNavigationView bottomNavigationView;
 
     @Override
@@ -22,7 +26,10 @@ public class MainActivity extends AppCompatActivity {
         EdgeToEdge.enable(this);
         setContentView(R.layout.activity_main);
 
+        toolbarMain = findViewById(R.id.toolbar_main);
         bottomNavigationView = findViewById(R.id.bottom_navigation);
+
+        setupToolbarSyncAction();
 
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.main), (v, insets) -> {
             Insets systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
@@ -69,5 +76,54 @@ public class MainActivity extends AppCompatActivity {
                 }
             }
         });
+    }
+
+    private void setupToolbarSyncAction() {
+        toolbarMain.setOnMenuItemClickListener(item -> {
+            if (item.getItemId() == R.id.action_sync) {
+                triggerSync();
+                return true;
+            }
+            return false;
+        });
+    }
+
+    private void triggerSync() {
+        SyncManager syncManager = SyncManager.getInstance();
+        if (syncManager.isSyncing()) {
+            return;
+        }
+        Toast.makeText(this, R.string.sync_in_progress, Toast.LENGTH_SHORT).show();
+        syncManager.syncNow(this, new SyncManager.SyncCallback() {
+            @Override
+            public void onSuccess(String message) {
+                if (isFinishing() || isDestroyed()) {
+                    return;
+                }
+                Toast.makeText(MainActivity.this, message, Toast.LENGTH_SHORT).show();
+                refreshActiveFragment();
+            }
+
+            @Override
+            public void onError(String errorMessage) {
+                if (isFinishing() || isDestroyed()) {
+                    return;
+                }
+                Toast.makeText(MainActivity.this, errorMessage, Toast.LENGTH_SHORT).show();
+            }
+        });
+    }
+
+    private void refreshActiveFragment() {
+        Fragment currentFragment = getSupportFragmentManager().findFragmentById(R.id.fragment_container);
+        if (currentFragment instanceof OverviewFragment) {
+            ((OverviewFragment) currentFragment).loadOverviewItems();
+        } else if (currentFragment instanceof ClassesFragment) {
+            ((ClassesFragment) currentFragment).loadClasses();
+        } else if (currentFragment instanceof AssignmentsFragment) {
+            ((AssignmentsFragment) currentFragment).loadAssignments();
+        } else if (currentFragment instanceof ExamsFragment) {
+            ((ExamsFragment) currentFragment).loadExams();
+        }
     }
 }
