@@ -9,6 +9,7 @@ import com.example.myapplication.data.local.ExamDao;
 import com.example.myapplication.data.local.SchedulerContract;
 import com.example.myapplication.data.local.SchedulerDbHelper;
 import com.example.myapplication.model.Exam;
+import com.example.myapplication.util.ItemSorter;
 
 import org.junit.After;
 import org.junit.Before;
@@ -172,5 +173,41 @@ public class ExamDaoTest {
 
         // Non-existent ID returns false
         assertFalse(examDao.setExamCompleted(99999L, true));
+    }
+
+    @Test
+    public void getExams_filtersAndSortsCorrectly() {
+        examDao.addExam(new Exam("UTS Zebra", "2026-11-20 09:00", "Basis Data", "R1", true));
+        examDao.addExam(new Exam("UTS Alpha", "2026-11-10 09:00", "Pemrograman", "R2", false));
+        examDao.addExam(new Exam("UTS Beta", "2026-11-15 09:00", "Algoritma", "R3", false));
+
+        // Filter INCOMPLETE, sort DATE
+        List<Exam> incompleteByDate = examDao.getExams(
+                ItemSorter.FilterOption.INCOMPLETE, ItemSorter.SortOption.DATE);
+        assertEquals(2, incompleteByDate.size());
+        assertEquals("UTS Alpha", incompleteByDate.get(0).getName());
+        assertEquals("UTS Beta", incompleteByDate.get(1).getName());
+
+        // Filter COMPLETED
+        List<Exam> completed = examDao.getExams(
+                ItemSorter.FilterOption.COMPLETED, ItemSorter.SortOption.DATE);
+        assertEquals(1, completed.size());
+        assertEquals("UTS Zebra", completed.get(0).getName());
+
+        // Filter ALL, sort NAME
+        List<Exam> allByName = examDao.getExams(
+                ItemSorter.FilterOption.ALL, ItemSorter.SortOption.NAME);
+        assertEquals(3, allByName.size());
+        assertEquals("UTS Alpha", allByName.get(0).getName());
+        assertEquals("UTS Beta", allByName.get(1).getName());
+        assertEquals("UTS Zebra", allByName.get(2).getName());
+
+        // Filter ALL, sort COURSE
+        List<Exam> allByCourse = examDao.getExams(
+                ItemSorter.FilterOption.ALL, ItemSorter.SortOption.COURSE);
+        assertEquals(3, allByCourse.size());
+        assertEquals("Algoritma", allByCourse.get(0).getCourse());
+        assertEquals("Basis Data", allByCourse.get(1).getCourse());
+        assertEquals("Pemrograman", allByCourse.get(2).getCourse());
     }
 }

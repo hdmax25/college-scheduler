@@ -6,6 +6,7 @@ import android.database.sqlite.SQLiteDatabase;
 
 import com.example.myapplication.data.local.SchedulerContract.AssignmentEntry;
 import com.example.myapplication.model.Assignment;
+import com.example.myapplication.util.ItemSorter;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -50,6 +51,52 @@ public class AssignmentDao {
             }
         }
         return assignments;
+    }
+
+    /**
+     * Mengambil data tugas dari SQLite dengan filter status dan pengurutan di level query.
+     *
+     * @param filter filter status ({@link ItemSorter.FilterOption}), jika {@code null} dianggap {@code ALL}
+     * @param sort   opsi urut ({@link ItemSorter.SortOption}), jika {@code null} dianggap {@code DATE}
+     */
+    public List<Assignment> getAssignments(ItemSorter.FilterOption filter, ItemSorter.SortOption sort) {
+        String selection = null;
+        String[] selectionArgs = null;
+        if (filter == ItemSorter.FilterOption.COMPLETED) {
+            selection = AssignmentEntry.COLUMN_IS_COMPLETED + " = ?";
+            selectionArgs = new String[]{"1"};
+        } else if (filter == ItemSorter.FilterOption.INCOMPLETE) {
+            selection = AssignmentEntry.COLUMN_IS_COMPLETED + " = ?";
+            selectionArgs = new String[]{"0"};
+        }
+
+        String orderBy = resolveOrderBy(sort);
+
+        List<Assignment> assignments = new ArrayList<>();
+        SQLiteDatabase db = dbHelper.getReadableDatabase();
+        try (Cursor cursor = db.query(
+                AssignmentEntry.TABLE_NAME,
+                ALL_COLUMNS,
+                selection,
+                selectionArgs,
+                null,
+                null,
+                orderBy
+        )) {
+            while (cursor.moveToNext()) {
+                assignments.add(mapCursorToAssignment(cursor));
+            }
+        }
+        return assignments;
+    }
+
+    private String resolveOrderBy(ItemSorter.SortOption sort) {
+        if (sort == ItemSorter.SortOption.NAME) {
+            return AssignmentEntry.COLUMN_NAME + " COLLATE NOCASE ASC";
+        } else if (sort == ItemSorter.SortOption.COURSE) {
+            return AssignmentEntry.COLUMN_COURSE + " COLLATE NOCASE ASC";
+        }
+        return AssignmentEntry.COLUMN_DUE_DATE_TIME + " COLLATE NOCASE ASC";
     }
 
     /**

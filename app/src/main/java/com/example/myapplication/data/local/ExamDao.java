@@ -6,6 +6,7 @@ import android.database.sqlite.SQLiteDatabase;
 
 import com.example.myapplication.data.local.SchedulerContract.ExamEntry;
 import com.example.myapplication.model.Exam;
+import com.example.myapplication.util.ItemSorter;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -51,6 +52,52 @@ public class ExamDao {
             }
         }
         return exams;
+    }
+
+    /**
+     * Mengambil data ujian dari SQLite dengan filter status dan pengurutan di level query.
+     *
+     * @param filter filter status ({@link ItemSorter.FilterOption}), jika {@code null} dianggap {@code ALL}
+     * @param sort   opsi urut ({@link ItemSorter.SortOption}), jika {@code null} dianggap {@code DATE}
+     */
+    public List<Exam> getExams(ItemSorter.FilterOption filter, ItemSorter.SortOption sort) {
+        String selection = null;
+        String[] selectionArgs = null;
+        if (filter == ItemSorter.FilterOption.COMPLETED) {
+            selection = ExamEntry.COLUMN_IS_COMPLETED + " = ?";
+            selectionArgs = new String[]{"1"};
+        } else if (filter == ItemSorter.FilterOption.INCOMPLETE) {
+            selection = ExamEntry.COLUMN_IS_COMPLETED + " = ?";
+            selectionArgs = new String[]{"0"};
+        }
+
+        String orderBy = resolveOrderBy(sort);
+
+        List<Exam> exams = new ArrayList<>();
+        SQLiteDatabase db = dbHelper.getReadableDatabase();
+        try (Cursor cursor = db.query(
+                ExamEntry.TABLE_NAME,
+                ALL_COLUMNS,
+                selection,
+                selectionArgs,
+                null,
+                null,
+                orderBy
+        )) {
+            while (cursor.moveToNext()) {
+                exams.add(mapCursorToExam(cursor));
+            }
+        }
+        return exams;
+    }
+
+    private String resolveOrderBy(ItemSorter.SortOption sort) {
+        if (sort == ItemSorter.SortOption.NAME) {
+            return ExamEntry.COLUMN_NAME + " COLLATE NOCASE ASC";
+        } else if (sort == ItemSorter.SortOption.COURSE) {
+            return ExamEntry.COLUMN_COURSE + " COLLATE NOCASE ASC";
+        }
+        return ExamEntry.COLUMN_DATE_TIME + " COLLATE NOCASE ASC";
     }
 
     /**

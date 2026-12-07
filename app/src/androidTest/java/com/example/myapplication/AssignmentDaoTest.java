@@ -9,6 +9,7 @@ import com.example.myapplication.data.local.AssignmentDao;
 import com.example.myapplication.data.local.SchedulerContract;
 import com.example.myapplication.data.local.SchedulerDbHelper;
 import com.example.myapplication.model.Assignment;
+import com.example.myapplication.util.ItemSorter;
 
 import org.junit.After;
 import org.junit.Before;
@@ -127,5 +128,41 @@ public class AssignmentDaoTest {
 
         // Non-existent ID returns false
         assertFalse(assignmentDao.setAssignmentCompleted(99999L, true));
+    }
+
+    @Test
+    public void getAssignments_filtersAndSortsCorrectly() {
+        assignmentDao.addAssignment(new Assignment("Zebra", "2026-11-20 23:59", "Basis Data", true));
+        assignmentDao.addAssignment(new Assignment("Alpha", "2026-11-10 23:59", "Pemrograman", false));
+        assignmentDao.addAssignment(new Assignment("Beta", "2026-11-15 23:59", "Algoritma", false));
+
+        // Filter INCOMPLETE, sort DATE
+        List<Assignment> incompleteByDate = assignmentDao.getAssignments(
+                ItemSorter.FilterOption.INCOMPLETE, ItemSorter.SortOption.DATE);
+        assertEquals(2, incompleteByDate.size());
+        assertEquals("Alpha", incompleteByDate.get(0).getName());
+        assertEquals("Beta", incompleteByDate.get(1).getName());
+
+        // Filter COMPLETED
+        List<Assignment> completed = assignmentDao.getAssignments(
+                ItemSorter.FilterOption.COMPLETED, ItemSorter.SortOption.DATE);
+        assertEquals(1, completed.size());
+        assertEquals("Zebra", completed.get(0).getName());
+
+        // Filter ALL, sort NAME
+        List<Assignment> allByName = assignmentDao.getAssignments(
+                ItemSorter.FilterOption.ALL, ItemSorter.SortOption.NAME);
+        assertEquals(3, allByName.size());
+        assertEquals("Alpha", allByName.get(0).getName());
+        assertEquals("Beta", allByName.get(1).getName());
+        assertEquals("Zebra", allByName.get(2).getName());
+
+        // Filter ALL, sort COURSE
+        List<Assignment> allByCourse = assignmentDao.getAssignments(
+                ItemSorter.FilterOption.ALL, ItemSorter.SortOption.COURSE);
+        assertEquals(3, allByCourse.size());
+        assertEquals("Algoritma", allByCourse.get(0).getCourse());
+        assertEquals("Basis Data", allByCourse.get(1).getCourse());
+        assertEquals("Pemrograman", allByCourse.get(2).getCourse());
     }
 }
