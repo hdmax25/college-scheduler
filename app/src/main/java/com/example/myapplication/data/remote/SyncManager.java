@@ -15,6 +15,8 @@ import java.io.IOException;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import retrofit2.Response;
@@ -33,6 +35,7 @@ public class SyncManager {
     }
 
     private static volatile SyncManager instance;
+    private static final ExecutorService NETWORK_EXECUTOR = Executors.newSingleThreadExecutor();
     private final AtomicBoolean isSyncing = new AtomicBoolean(false);
 
     private SyncManager() {
@@ -76,7 +79,7 @@ public class SyncManager {
             return;
         }
 
-        DbExecutor.execute(() -> {
+        NETWORK_EXECUTOR.execute(() -> {
             try {
                 InMemoryRepository repo = InMemoryRepository.getInstance();
                 ApiService apiService = ApiClient.getService();
