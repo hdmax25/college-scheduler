@@ -1,5 +1,6 @@
 package com.example.myapplication;
 
+import android.app.Activity;
 import android.content.Intent;
 import android.os.Bundle;
 import android.view.LayoutInflater;
@@ -7,6 +8,8 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Toast;
 
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
@@ -17,6 +20,7 @@ import com.example.myapplication.adapter.ClassAdapter;
 import com.example.myapplication.data.InMemoryRepository;
 import com.example.myapplication.model.CourseClass;
 import com.example.myapplication.util.ConfirmDialog;
+import com.example.myapplication.util.DbExecutor;
 import com.google.android.material.floatingactionbutton.FloatingActionButton;
 
 import java.util.List;
@@ -33,6 +37,15 @@ public class ClassesFragment extends Fragment {
     private FloatingActionButton fabAddClass;
     private View btnEmptyAddClass;
     private ClassAdapter adapter;
+
+    private final ActivityResultLauncher<Intent> classFormLauncher = registerForActivityResult(
+            new ActivityResultContracts.StartActivityForResult(),
+            result -> {
+                if (result.getResultCode() == Activity.RESULT_OK) {
+                    loadClasses();
+                }
+            }
+    );
 
     public ClassesFragment() {
         // Required empty public constructor
@@ -65,15 +78,22 @@ public class ClassesFragment extends Fragment {
         // Mode Ubah: buka form dengan menyertakan ID kelas yang dipilih
         adapter.setOnItemClickListener(courseClass -> {
             Intent intent = ClassFormActivity.newIntent(requireContext(), courseClass.getId());
-            startActivity(intent);
+            classFormLauncher.launch(intent);
         });
 
         // Mode Hapus: tekan lama memunculkan dialog konfirmasi (BR-2)
         adapter.setOnItemLongClickListener(courseClass -> {
             ConfirmDialog.showDeleteClass(requireContext(), courseClass.getName(), () -> {
-                InMemoryRepository.getInstance().deleteClass(courseClass.getId());
-                Toast.makeText(requireContext(), R.string.msg_class_deleted, Toast.LENGTH_SHORT).show();
-                loadClasses();
+                DbExecutor.runAsync(
+                        () -> InMemoryRepository.getInstance().deleteClass(courseClass.getId()),
+                        deleted -> {
+                            if (!isAdded() || getView() == null) {
+                                return;
+                            }
+                            Toast.makeText(requireContext(), R.string.msg_class_deleted, Toast.LENGTH_SHORT).show();
+                            loadClasses();
+                        }
+                );
             });
         });
     }
@@ -82,7 +102,7 @@ public class ClassesFragment extends Fragment {
         View.OnClickListener addClickListener = v -> {
             // Mode Tambah: buka form dengan ID -1
             Intent intent = ClassFormActivity.newIntent(requireContext(), -1);
-            startActivity(intent);
+            classFormLauncher.launch(intent);
         };
 
         fabAddClass.setOnClickListener(addClickListener);
@@ -99,15 +119,22 @@ public class ClassesFragment extends Fragment {
      * Memuat daftar kelas dari repository dan mengatur kondisi tampilan (daftar vs empty state).
      */
     public void loadClasses() {
-        List<CourseClass> classes = InMemoryRepository.getInstance().getAllClasses();
-        if (classes.isEmpty()) {
-            recyclerView.setVisibility(View.GONE);
-            layoutEmptyState.setVisibility(View.VISIBLE);
-            adapter.setClasses(classes);
-        } else {
-            recyclerView.setVisibility(View.VISIBLE);
-            layoutEmptyState.setVisibility(View.GONE);
-            adapter.setClasses(classes);
-        }
+        DbExecutor.runAsync(
+                () -> InMemoryRepository.getInstance().getAllClasses(),
+                classes -> {
+                    if (!isAdded() || getView() == null) {
+                        return;
+                    }
+                    if (classes.isEmpty()) {
+                        recyclerView.setVisibility(View.GONE);
+                        layoutEmptyState.setVisibility(View.VISIBLE);
+                        adapter.setClasses(classes);
+                    } else {
+                        recyclerView.setVisibility(View.VISIBLE);
+                        layoutEmptyState.setVisibility(View.GONE);
+                        adapter.setClasses(classes);
+                    }
+                }
+        );
     }
 }

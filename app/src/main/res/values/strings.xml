@@ -101,6 +101,8 @@
     <string name="error_time_required">Jam wajib dipilih</string>
     <string name="error_end_time_before_start">Jam selesai harus setelah jam mulai</string>
     <string name="error_days_required">Pilih minimal satu hari kuliah</string>
+    <string name="error_class_not_found">Data kelas tidak ditemukan</string>
+    <string name="error_item_not_found">Data tidak ditemukan</string>
 
     <!-- Dialog Konfirmasi Hapus (Confirmation Dialogs) -->
     <string name="dialog_delete_title">Konfirmasi Hapus</string>

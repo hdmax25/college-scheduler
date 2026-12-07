@@ -1,5 +1,6 @@
 package com.example.myapplication;
 
+import android.app.Activity;
 import android.content.Intent;
 import android.os.Bundle;
 import android.view.LayoutInflater;
@@ -7,6 +8,8 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Toast;
 
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
@@ -17,6 +20,7 @@ import com.example.myapplication.adapter.AssignmentAdapter;
 import com.example.myapplication.data.InMemoryRepository;
 import com.example.myapplication.model.Assignment;
 import com.example.myapplication.util.ConfirmDialog;
+import com.example.myapplication.util.DbExecutor;
 import com.example.myapplication.util.ItemSorter;
 import com.google.android.material.chip.Chip;
 import com.google.android.material.chip.ChipGroup;
@@ -44,8 +48,20 @@ public class AssignmentsFragment extends Fragment {
 
     private AssignmentAdapter adapter;
 
+    private static final String KEY_SORT_OPTION = "key_sort_option";
+    private static final String KEY_FILTER_OPTION = "key_filter_option";
+
     private ItemSorter.SortOption currentSort = ItemSorter.SortOption.DATE;
     private ItemSorter.FilterOption currentFilter = ItemSorter.FilterOption.ALL;
+
+    private final ActivityResultLauncher<Intent> itemFormLauncher = registerForActivityResult(
+            new ActivityResultContracts.StartActivityForResult(),
+            result -> {
+                if (result.getResultCode() == Activity.RESULT_OK) {
+                    loadAssignments();
+                }
+            }
+    );
 
     public AssignmentsFragment() {
         // Required empty public constructor
@@ -71,9 +87,39 @@ public class AssignmentsFragment extends Fragment {
         chipSort = view.findViewById(R.id.chip_sort_assignment);
         chipGroupFilter = view.findViewById(R.id.chip_group_filter_assignment);
 
+        restoreSortAndFilterState(savedInstanceState);
         setupRecyclerView();
         setupSortAndFilterControls();
         setupListeners();
+    }
+
+    @Override
+    public void onSaveInstanceState(@NonNull Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putString(KEY_SORT_OPTION, currentSort.name());
+        outState.putString(KEY_FILTER_OPTION, currentFilter.name());
+    }
+
+    private void restoreSortAndFilterState(@Nullable Bundle savedInstanceState) {
+        if (savedInstanceState == null) {
+            return;
+        }
+        String savedSort = savedInstanceState.getString(KEY_SORT_OPTION);
+        if (savedSort != null) {
+            try {
+                currentSort = ItemSorter.SortOption.valueOf(savedSort);
+            } catch (IllegalArgumentException ignored) {
+                currentSort = ItemSorter.SortOption.DATE;
+            }
+        }
+        String savedFilter = savedInstanceState.getString(KEY_FILTER_OPTION);
+        if (savedFilter != null) {
+            try {
+                currentFilter = ItemSorter.FilterOption.valueOf(savedFilter);
+            } catch (IllegalArgumentException ignored) {
+                currentFilter = ItemSorter.FilterOption.ALL;
+            }
+        }
     }
 
     private void setupRecyclerView() {
@@ -83,8 +129,15 @@ public class AssignmentsFragment extends Fragment {
 
         // Menangani perubahan status selesai (checkbox)
         adapter.setOnStatusChangeListener((assignment, isCompleted) -> {
-            InMemoryRepository.getInstance().setAssignmentCompleted(assignment.getId(), isCompleted);
-            loadAssignments();
+            DbExecutor.runAsync(
+                    () -> InMemoryRepository.getInstance().setAssignmentCompleted(assignment.getId(), isCompleted),
+                    updated -> {
+                        if (!isAdded() || getView() == null) {
+                            return;
+                        }
+                        loadAssignments();
+                    }
+            );
         });
 
         // Menangani klik baris (membuka ItemFormActivity dalam mode ubah)
@@ -94,21 +147,29 @@ public class AssignmentsFragment extends Fragment {
                     ItemFormActivity.TYPE_ASSIGNMENT,
                     assignment.getId()
             );
-            startActivity(intent);
+            itemFormLauncher.launch(intent);
         });
 
         // Mode Hapus: tekan lama memunculkan dialog konfirmasi (BR-2)
         adapter.setOnItemLongClickListener(assignment -> {
             ConfirmDialog.showDeleteItem(requireContext(), assignment.getName(), () -> {
-                InMemoryRepository.getInstance().deleteAssignment(assignment.getId());
-                Toast.makeText(requireContext(), R.string.msg_assignment_deleted, Toast.LENGTH_SHORT).show();
-                loadAssignments();
+                DbExecutor.runAsync(
+                        () -> InMemoryRepository.getInstance().deleteAssignment(assignment.getId()),
+                        deleted -> {
+                            if (!isAdded() || getView() == null) {
+                                return;
+                            }
+                            Toast.makeText(requireContext(), R.string.msg_assignment_deleted, Toast.LENGTH_SHORT).show();
+                            loadAssignments();
+                        }
+                );
             });
         });
     }
 
     private void setupSortAndFilterControls() {
         updateSortChipText();
+        syncFilterChipSelection();
 
         chipSort.setOnClickListener(v -> showSortDialog());
 
@@ -126,6 +187,16 @@ public class AssignmentsFragment extends Fragment {
         btnResetFilter.setOnClickListener(v -> {
             chipGroupFilter.check(R.id.chip_filter_all_assignment);
         });
+    }
+
+    private void syncFilterChipSelection() {
+        if (currentFilter == ItemSorter.FilterOption.INCOMPLETE) {
+            chipGroupFilter.check(R.id.chip_filter_incomplete_assignment);
+        } else if (currentFilter == ItemSorter.FilterOption.COMPLETED) {
+            chipGroupFilter.check(R.id.chip_filter_completed_assignment);
+        } else {
+            chipGroupFilter.check(R.id.chip_filter_all_assignment);
+        }
     }
 
     private void showSortDialog() {
@@ -179,7 +250,7 @@ public class AssignmentsFragment extends Fragment {
                     ItemFormActivity.TYPE_ASSIGNMENT,
                     -1
             );
-            startActivity(intent);
+            itemFormLauncher.launch(intent);
         };
 
         fabAddAssignment.setOnClickListener(addClickListener);
@@ -197,32 +268,54 @@ public class AssignmentsFragment extends Fragment {
      * serta menangani perbedaan kondisi: daftar tampil vs belum ada data vs hasil filter kosong.
      */
     public void loadAssignments() {
-        List<Assignment> rawList = InMemoryRepository.getInstance().getAllAssignments();
+        final ItemSorter.FilterOption filterSnapshot = currentFilter;
+        final ItemSorter.SortOption sortSnapshot = currentSort;
 
-        if (rawList.isEmpty()) {
-            // Kondisi 1: Belum ada data sama sekali di repository
-            recyclerView.setVisibility(View.GONE);
-            layoutEmptyAssignments.setVisibility(View.VISIBLE);
-            layoutEmptyFilter.setVisibility(View.GONE);
-            adapter.setAssignments(rawList);
-            return;
-        }
+        DbExecutor.runAsync(
+                () -> {
+                    List<Assignment> rawList = InMemoryRepository.getInstance().getAllAssignments();
+                    List<Assignment> displayList = rawList.isEmpty()
+                            ? rawList
+                            : ItemSorter.filterAndSortAssignments(rawList, filterSnapshot, sortSnapshot);
+                    return new AssignmentLoadResult(rawList.isEmpty(), displayList);
+                },
+                result -> {
+                    if (!isAdded() || getView() == null) {
+                        return;
+                    }
+                    if (result.isRepoEmpty) {
+                        // Kondisi 1: Belum ada data sama sekali di repository
+                        recyclerView.setVisibility(View.GONE);
+                        layoutEmptyAssignments.setVisibility(View.VISIBLE);
+                        layoutEmptyFilter.setVisibility(View.GONE);
+                        adapter.setAssignments(result.displayList);
+                        return;
+                    }
 
-        layoutEmptyAssignments.setVisibility(View.GONE);
+                    layoutEmptyAssignments.setVisibility(View.GONE);
 
-        // Terapkan filter dan sort di lapisan UI
-        List<Assignment> displayList = ItemSorter.filterAndSortAssignments(rawList, currentFilter, currentSort);
+                    if (result.displayList.isEmpty()) {
+                        // Kondisi 2: Ada data di repository, tetapi tidak ada yang cocok dengan filter aktif
+                        recyclerView.setVisibility(View.GONE);
+                        layoutEmptyFilter.setVisibility(View.VISIBLE);
+                        adapter.setAssignments(result.displayList);
+                    } else {
+                        // Kondisi 3: Ada item yang cocok ditampilkan
+                        recyclerView.setVisibility(View.VISIBLE);
+                        layoutEmptyFilter.setVisibility(View.GONE);
+                        adapter.setAssignments(result.displayList);
+                    }
+                }
+        );
+    }
 
-        if (displayList.isEmpty()) {
-            // Kondisi 2: Ada data di repository, tetapi tidak ada yang cocok dengan filter aktif
-            recyclerView.setVisibility(View.GONE);
-            layoutEmptyFilter.setVisibility(View.VISIBLE);
-            adapter.setAssignments(displayList);
-        } else {
-            // Kondisi 3: Ada item yang cocok ditampilkan
-            recyclerView.setVisibility(View.VISIBLE);
-            layoutEmptyFilter.setVisibility(View.GONE);
-            adapter.setAssignments(displayList);
+    private static final class AssignmentLoadResult {
+        final boolean isRepoEmpty;
+        final List<Assignment> displayList;
+
+        AssignmentLoadResult(boolean isRepoEmpty, List<Assignment> displayList) {
+            this.isRepoEmpty = isRepoEmpty;
+            this.displayList = displayList;
         }
     }
 }

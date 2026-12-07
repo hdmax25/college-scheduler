@@ -1,5 +1,6 @@
 package com.example.myapplication;
 
+import android.app.Activity;
 import android.content.Intent;
 import android.os.Bundle;
 import android.view.LayoutInflater;
@@ -7,6 +8,8 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Toast;
 
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
@@ -17,6 +20,7 @@ import com.example.myapplication.adapter.OverviewAdapter;
 import com.example.myapplication.data.InMemoryRepository;
 import com.example.myapplication.model.OverviewItem;
 import com.example.myapplication.util.ConfirmDialog;
+import com.example.myapplication.util.DbExecutor;
 import com.example.myapplication.util.ItemSorter;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.floatingactionbutton.FloatingActionButton;
@@ -38,6 +42,15 @@ public class OverviewFragment extends Fragment {
     private View btnEmptyAddOverview;
 
     private OverviewAdapter adapter;
+
+    private final ActivityResultLauncher<Intent> itemFormLauncher = registerForActivityResult(
+            new ActivityResultContracts.StartActivityForResult(),
+            result -> {
+                if (result.getResultCode() == Activity.RESULT_OK) {
+                    loadOverviewItems();
+                }
+            }
+    );
 
     public OverviewFragment() {
         // Required empty public constructor
@@ -69,19 +82,26 @@ public class OverviewFragment extends Fragment {
 
         // Menangani perubahan status selesai (checkbox)
         adapter.setOnStatusChangeListener((item, isCompleted) -> {
-            InMemoryRepository repo = InMemoryRepository.getInstance();
-            switch (item.getType()) {
-                case ASSIGNMENT:
-                    repo.setAssignmentCompleted(item.getId(), isCompleted);
-                    break;
-                case EXAM:
-                    repo.setExamCompleted(item.getId(), isCompleted);
-                    break;
-                case TASK:
-                    repo.setTaskCompleted(item.getId(), isCompleted);
-                    break;
-            }
-            loadOverviewItems();
+            DbExecutor.runAsync(
+                    () -> {
+                        InMemoryRepository repo = InMemoryRepository.getInstance();
+                        switch (item.getType()) {
+                            case ASSIGNMENT:
+                                return repo.setAssignmentCompleted(item.getId(), isCompleted);
+                            case EXAM:
+                                return repo.setExamCompleted(item.getId(), isCompleted);
+                            case TASK:
+                                return repo.setTaskCompleted(item.getId(), isCompleted);
+                        }
+                        return false;
+                    },
+                    updated -> {
+                        if (!isAdded() || getView() == null) {
+                            return;
+                        }
+                        loadOverviewItems();
+                    }
+            );
         });
 
         // Menangani klik baris (membuka ItemFormActivity sesuai jenis item)
@@ -92,15 +112,12 @@ public class OverviewFragment extends Fragment {
                     formType,
                     item.getId()
             );
-            startActivity(intent);
+            itemFormLauncher.launch(intent);
         });
 
         // Menangani tekan lama baris untuk konfirmasi hapus (BR-2)
         adapter.setOnItemLongClickListener(item -> {
-            ConfirmDialog.showDeleteItem(requireContext(), item.getName(), () -> {
-                deleteItemFromRepo(item);
-                loadOverviewItems();
-            });
+            ConfirmDialog.showDeleteItem(requireContext(), item.getName(), () -> deleteItemFromRepo(item));
         });
     }
 
@@ -141,7 +158,7 @@ public class OverviewFragment extends Fragment {
                             formType,
                             -1
                     );
-                    startActivity(intent);
+                    itemFormLauncher.launch(intent);
                 })
                 .show();
     }
@@ -150,23 +167,34 @@ public class OverviewFragment extends Fragment {
      * Menghapus item dari repository berdasarkan jenisnya dan menampilkan Toast.
      */
     private void deleteItemFromRepo(OverviewItem item) {
-        InMemoryRepository repo = InMemoryRepository.getInstance();
-        int toastResId;
-        switch (item.getType()) {
-            case EXAM:
-                repo.deleteExam(item.getId());
-                toastResId = R.string.msg_exam_deleted;
-                break;
-            case TASK:
-                repo.deleteTask(item.getId());
-                toastResId = R.string.msg_task_deleted;
-                break;
-            default: // ASSIGNMENT
-                repo.deleteAssignment(item.getId());
-                toastResId = R.string.msg_assignment_deleted;
-                break;
-        }
-        Toast.makeText(requireContext(), toastResId, Toast.LENGTH_SHORT).show();
+        DbExecutor.runAsync(
+                () -> {
+                    InMemoryRepository repo = InMemoryRepository.getInstance();
+                    int toastResId;
+                    switch (item.getType()) {
+                        case EXAM:
+                            repo.deleteExam(item.getId());
+                            toastResId = R.string.msg_exam_deleted;
+                            break;
+                        case TASK:
+                            repo.deleteTask(item.getId());
+                            toastResId = R.string.msg_task_deleted;
+                            break;
+                        default: // ASSIGNMENT
+                            repo.deleteAssignment(item.getId());
+                            toastResId = R.string.msg_assignment_deleted;
+                            break;
+                    }
+                    return toastResId;
+                },
+                toastResId -> {
+                    if (!isAdded() || getView() == null) {
+                        return;
+                    }
+                    Toast.makeText(requireContext(), toastResId, Toast.LENGTH_SHORT).show();
+                    loadOverviewItems();
+                }
+        );
     }
 
     /**
@@ -194,20 +222,26 @@ public class OverviewFragment extends Fragment {
      * dan mengelola tampilan daftar vs kondisi kosong.
      */
     public void loadOverviewItems() {
-        List<OverviewItem> rawList = InMemoryRepository.getInstance().getAllOverviewItems();
+        DbExecutor.runAsync(
+                () -> {
+                    List<OverviewItem> rawList = InMemoryRepository.getInstance().getAllOverviewItems();
+                    return ItemSorter.sortOverviewItems(rawList);
+                },
+                sortedList -> {
+                    if (!isAdded() || getView() == null) {
+                        return;
+                    }
+                    if (sortedList.isEmpty()) {
+                        recyclerView.setVisibility(View.GONE);
+                        layoutEmptyOverview.setVisibility(View.VISIBLE);
+                        adapter.setItems(sortedList);
+                        return;
+                    }
 
-        if (rawList.isEmpty()) {
-            recyclerView.setVisibility(View.GONE);
-            layoutEmptyOverview.setVisibility(View.VISIBLE);
-            adapter.setItems(rawList);
-            return;
-        }
-
-        layoutEmptyOverview.setVisibility(View.GONE);
-        recyclerView.setVisibility(View.VISIBLE);
-
-        // Urutkan menurut tenggat terdekat (default)
-        List<OverviewItem> sortedList = ItemSorter.sortOverviewItems(rawList);
-        adapter.setItems(sortedList);
+                    layoutEmptyOverview.setVisibility(View.GONE);
+                    recyclerView.setVisibility(View.VISIBLE);
+                    adapter.setItems(sortedList);
+                }
+        );
     }
 }

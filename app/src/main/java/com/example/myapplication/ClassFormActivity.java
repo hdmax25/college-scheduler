@@ -17,6 +17,7 @@ import androidx.core.view.WindowInsetsCompat;
 import com.example.myapplication.data.InMemoryRepository;
 import com.example.myapplication.model.CourseClass;
 import com.example.myapplication.util.ConfirmDialog;
+import com.example.myapplication.util.DbExecutor;
 import com.example.myapplication.util.ValidationUtils;
 import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.button.MaterialButton;
@@ -120,14 +121,25 @@ public class ClassFormActivity extends AppCompatActivity {
         }
 
         if (classId != -1) {
-            existingClass = InMemoryRepository.getInstance().getClassById(classId);
-            if (existingClass != null) {
-                isEditMode = true;
-                toolbar.setTitle(R.string.form_class_title_edit);
-                toolbar.inflateMenu(R.menu.menu_form);
-                populateExistingData();
-                return;
-            }
+            isEditMode = true;
+            toolbar.setTitle(R.string.form_class_title_edit);
+            DbExecutor.runAsync(
+                    () -> InMemoryRepository.getInstance().getClassById(classId),
+                    fetched -> {
+                        if (isFinishing() || isDestroyed()) {
+                            return;
+                        }
+                        if (fetched == null) {
+                            Toast.makeText(this, R.string.error_class_not_found, Toast.LENGTH_SHORT).show();
+                            finish();
+                            return;
+                        }
+                        existingClass = fetched;
+                        toolbar.inflateMenu(R.menu.menu_form);
+                        populateExistingData();
+                    }
+            );
+            return;
         }
 
         // Default Mode Tambah
@@ -154,9 +166,17 @@ public class ClassFormActivity extends AppCompatActivity {
             if (item.getItemId() == R.id.action_delete_form) {
                 if (existingClass != null) {
                     ConfirmDialog.showDeleteClass(this, existingClass.getName(), () -> {
-                        InMemoryRepository.getInstance().deleteClass(classId);
-                        Toast.makeText(this, R.string.msg_class_deleted, Toast.LENGTH_SHORT).show();
-                        finish();
+                        DbExecutor.runAsync(
+                                () -> InMemoryRepository.getInstance().deleteClass(classId),
+                                deleted -> {
+                                    if (isFinishing() || isDestroyed()) {
+                                        return;
+                                    }
+                                    Toast.makeText(this, R.string.msg_class_deleted, Toast.LENGTH_SHORT).show();
+                                    setResult(RESULT_OK);
+                                    finish();
+                                }
+                        );
                     });
                 }
                 return true;
@@ -317,7 +337,8 @@ public class ClassFormActivity extends AppCompatActivity {
             return;
         }
 
-        // Simpan ke repository
+        // Simpan ke repository di background thread
+        btnSave.setEnabled(false);
         if (isEditMode && existingClass != null) {
             existingClass.setName(name.trim());
             existingClass.setDays(days.trim());
@@ -327,8 +348,17 @@ public class ClassFormActivity extends AppCompatActivity {
             existingClass.setSection(section.trim());
             existingClass.setProfessor(professor.trim());
 
-            InMemoryRepository.getInstance().updateClass(existingClass);
-            Toast.makeText(this, R.string.msg_class_updated, Toast.LENGTH_SHORT).show();
+            DbExecutor.runAsync(
+                    () -> InMemoryRepository.getInstance().updateClass(existingClass),
+                    updated -> {
+                        if (isFinishing() || isDestroyed()) {
+                            return;
+                        }
+                        Toast.makeText(this, R.string.msg_class_updated, Toast.LENGTH_SHORT).show();
+                        setResult(RESULT_OK);
+                        finish();
+                    }
+            );
         } else {
             CourseClass newClass = new CourseClass(
                     name.trim(),
@@ -340,11 +370,21 @@ public class ClassFormActivity extends AppCompatActivity {
                     professor.trim()
             );
 
-            InMemoryRepository.getInstance().addClass(newClass);
-            Toast.makeText(this, R.string.msg_class_added, Toast.LENGTH_SHORT).show();
+            DbExecutor.runAsync(
+                    () -> {
+                        InMemoryRepository.getInstance().addClass(newClass);
+                        return true;
+                    },
+                    added -> {
+                        if (isFinishing() || isDestroyed()) {
+                            return;
+                        }
+                        Toast.makeText(this, R.string.msg_class_added, Toast.LENGTH_SHORT).show();
+                        setResult(RESULT_OK);
+                        finish();
+                    }
+            );
         }
-
-        finish();
     }
 
     private abstract static class SimpleTextWatcher implements TextWatcher {

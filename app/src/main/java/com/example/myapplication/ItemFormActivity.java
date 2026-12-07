@@ -21,6 +21,7 @@ import com.example.myapplication.model.CourseClass;
 import com.example.myapplication.model.Exam;
 import com.example.myapplication.model.WorkTask;
 import com.example.myapplication.util.ConfirmDialog;
+import com.example.myapplication.util.DbExecutor;
 import com.example.myapplication.util.ValidationUtils;
 import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.button.MaterialButton;
@@ -124,8 +125,10 @@ public class ItemFormActivity extends AppCompatActivity {
     private void parseIntentData() {
         if (getIntent() != null) {
             String typeExtra = getIntent().getStringExtra(EXTRA_ITEM_TYPE);
-            if (typeExtra != null) {
+            if (TYPE_EXAM.equals(typeExtra) || TYPE_TASK.equals(typeExtra) || TYPE_ASSIGNMENT.equals(typeExtra)) {
                 itemType = typeExtra;
+            } else {
+                itemType = TYPE_ASSIGNMENT;
             }
             itemId = getIntent().getLongExtra(EXTRA_ITEM_ID, -1);
         }
@@ -140,7 +143,7 @@ public class ItemFormActivity extends AppCompatActivity {
         isEditMode = (itemId != -1);
 
         if (isEditMode) {
-            toolbar.inflateMenu(R.menu.menu_form);
+            setupEditModeTitle();
             loadExistingData();
         } else {
             setupAddModeTitle();
@@ -157,33 +160,76 @@ public class ItemFormActivity extends AppCompatActivity {
         }
     }
 
+    private void setupEditModeTitle() {
+        if (TYPE_EXAM.equals(itemType)) {
+            toolbar.setTitle(R.string.title_edit_exam);
+        } else if (TYPE_TASK.equals(itemType)) {
+            toolbar.setTitle(R.string.title_edit_task);
+        } else {
+            toolbar.setTitle(R.string.title_edit_assignment);
+        }
+    }
+
     private void loadExistingData() {
         InMemoryRepository repo = InMemoryRepository.getInstance();
         if (TYPE_EXAM.equals(itemType)) {
-            existingExam = repo.getExamById(itemId);
-            if (existingExam != null) {
-                toolbar.setTitle(R.string.title_edit_exam);
-                editItemName.setText(existingExam.getName());
-                autoItemCourse.setText(existingExam.getCourse(), false);
-                editItemLocation.setText(existingExam.getLocation());
-                splitAndSetDateTime(existingExam.getDateTime());
-            }
+            DbExecutor.runAsync(
+                    () -> repo.getExamById(itemId),
+                    fetched -> {
+                        if (isFinishing() || isDestroyed()) {
+                            return;
+                        }
+                        if (fetched == null) {
+                            Toast.makeText(this, R.string.error_item_not_found, Toast.LENGTH_SHORT).show();
+                            finish();
+                            return;
+                        }
+                        existingExam = fetched;
+                        toolbar.inflateMenu(R.menu.menu_form);
+                        editItemName.setText(existingExam.getName());
+                        autoItemCourse.setText(existingExam.getCourse(), false);
+                        editItemLocation.setText(existingExam.getLocation());
+                        splitAndSetDateTime(existingExam.getDateTime());
+                    }
+            );
         } else if (TYPE_TASK.equals(itemType)) {
-            existingTask = repo.getTaskById(itemId);
-            if (existingTask != null) {
-                toolbar.setTitle(R.string.title_edit_task);
-                editItemName.setText(existingTask.getName());
-                autoItemCourse.setText(existingTask.getCourse(), false);
-                splitAndSetDateTime(existingTask.getDueDateTime());
-            }
+            DbExecutor.runAsync(
+                    () -> repo.getTaskById(itemId),
+                    fetched -> {
+                        if (isFinishing() || isDestroyed()) {
+                            return;
+                        }
+                        if (fetched == null) {
+                            Toast.makeText(this, R.string.error_item_not_found, Toast.LENGTH_SHORT).show();
+                            finish();
+                            return;
+                        }
+                        existingTask = fetched;
+                        toolbar.inflateMenu(R.menu.menu_form);
+                        editItemName.setText(existingTask.getName());
+                        autoItemCourse.setText(existingTask.getCourse(), false);
+                        splitAndSetDateTime(existingTask.getDueDateTime());
+                    }
+            );
         } else {
-            existingAssignment = repo.getAssignmentById(itemId);
-            if (existingAssignment != null) {
-                toolbar.setTitle(R.string.title_edit_assignment);
-                editItemName.setText(existingAssignment.getName());
-                autoItemCourse.setText(existingAssignment.getCourse(), false);
-                splitAndSetDateTime(existingAssignment.getDueDateTime());
-            }
+            DbExecutor.runAsync(
+                    () -> repo.getAssignmentById(itemId),
+                    fetched -> {
+                        if (isFinishing() || isDestroyed()) {
+                            return;
+                        }
+                        if (fetched == null) {
+                            Toast.makeText(this, R.string.error_item_not_found, Toast.LENGTH_SHORT).show();
+                            finish();
+                            return;
+                        }
+                        existingAssignment = fetched;
+                        toolbar.inflateMenu(R.menu.menu_form);
+                        editItemName.setText(existingAssignment.getName());
+                        autoItemCourse.setText(existingAssignment.getCourse(), false);
+                        splitAndSetDateTime(existingAssignment.getDueDateTime());
+                    }
+            );
         }
     }
 
@@ -200,18 +246,26 @@ public class ItemFormActivity extends AppCompatActivity {
     }
 
     private void setupCourseDropdown() {
-        // Mengumpulkan daftar mata kuliah dari kelas yang terdaftar
-        List<CourseClass> classes = InMemoryRepository.getInstance().getAllClasses();
-        Set<String> courseNames = new LinkedHashSet<>();
-        for (CourseClass c : classes) {
-            if (c.getName() != null && !c.getName().trim().isEmpty()) {
-                courseNames.add(c.getName().trim());
-            }
-        }
-
-        List<String> list = new ArrayList<>(courseNames);
-        ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_dropdown_item_1line, list);
-        autoItemCourse.setAdapter(adapter);
+        // Mengumpulkan daftar mata kuliah dari kelas yang terdaftar di background thread
+        DbExecutor.runAsync(
+                () -> {
+                    List<CourseClass> classes = InMemoryRepository.getInstance().getAllClasses();
+                    Set<String> courseNames = new LinkedHashSet<>();
+                    for (CourseClass c : classes) {
+                        if (c.getName() != null && !c.getName().trim().isEmpty()) {
+                            courseNames.add(c.getName().trim());
+                        }
+                    }
+                    return new ArrayList<>(courseNames);
+                },
+                list -> {
+                    if (isFinishing() || isDestroyed()) {
+                        return;
+                    }
+                    ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_dropdown_item_1line, list);
+                    autoItemCourse.setAdapter(adapter);
+                }
+        );
     }
 
     private void setupListeners() {
@@ -269,19 +323,30 @@ public class ItemFormActivity extends AppCompatActivity {
 
         ConfirmDialog.showDeleteItem(this, itemName, () -> {
             InMemoryRepository repo = InMemoryRepository.getInstance();
-            int toastResId;
-            if (TYPE_EXAM.equals(itemType)) {
-                repo.deleteExam(itemId);
-                toastResId = R.string.msg_exam_deleted;
-            } else if (TYPE_TASK.equals(itemType)) {
-                repo.deleteTask(itemId);
-                toastResId = R.string.msg_task_deleted;
-            } else {
-                repo.deleteAssignment(itemId);
-                toastResId = R.string.msg_assignment_deleted;
-            }
-            Toast.makeText(this, toastResId, Toast.LENGTH_SHORT).show();
-            finish();
+            DbExecutor.runAsync(
+                    () -> {
+                        int toastResId;
+                        if (TYPE_EXAM.equals(itemType)) {
+                            repo.deleteExam(itemId);
+                            toastResId = R.string.msg_exam_deleted;
+                        } else if (TYPE_TASK.equals(itemType)) {
+                            repo.deleteTask(itemId);
+                            toastResId = R.string.msg_task_deleted;
+                        } else {
+                            repo.deleteAssignment(itemId);
+                            toastResId = R.string.msg_assignment_deleted;
+                        }
+                        return toastResId;
+                    },
+                    toastResId -> {
+                        if (isFinishing() || isDestroyed()) {
+                            return;
+                        }
+                        Toast.makeText(this, toastResId, Toast.LENGTH_SHORT).show();
+                        setResult(RESULT_OK);
+                        finish();
+                    }
+            );
         });
     }
 
@@ -382,6 +447,7 @@ public class ItemFormActivity extends AppCompatActivity {
 
         String fullDateTime = date.trim() + " " + time.trim();
         InMemoryRepository repo = InMemoryRepository.getInstance();
+        btnSave.setEnabled(false);
 
         if (TYPE_EXAM.equals(itemType)) {
             saveExam(repo, name.trim(), course.trim(), fullDateTime, location.trim());
@@ -390,8 +456,6 @@ public class ItemFormActivity extends AppCompatActivity {
         } else {
             saveAssignment(repo, name.trim(), course.trim(), fullDateTime);
         }
-
-        finish();
     }
 
     private void saveAssignment(InMemoryRepository repo, String name, String course, String dueDateTime) {
@@ -399,12 +463,19 @@ public class ItemFormActivity extends AppCompatActivity {
             existingAssignment.setName(name);
             existingAssignment.setCourse(course);
             existingAssignment.setDueDateTime(dueDateTime);
-            repo.updateAssignment(existingAssignment);
-            Toast.makeText(this, R.string.msg_assignment_updated, Toast.LENGTH_SHORT).show();
+            DbExecutor.runAsync(
+                    () -> repo.updateAssignment(existingAssignment),
+                    updated -> finishWithResultToast(R.string.msg_assignment_updated)
+            );
         } else {
             Assignment newAssignment = new Assignment(name, dueDateTime, course, false);
-            repo.addAssignment(newAssignment);
-            Toast.makeText(this, R.string.msg_assignment_added, Toast.LENGTH_SHORT).show();
+            DbExecutor.runAsync(
+                    () -> {
+                        repo.addAssignment(newAssignment);
+                        return true;
+                    },
+                    added -> finishWithResultToast(R.string.msg_assignment_added)
+            );
         }
     }
 
@@ -414,12 +485,19 @@ public class ItemFormActivity extends AppCompatActivity {
             existingExam.setCourse(course);
             existingExam.setDateTime(dateTime);
             existingExam.setLocation(location);
-            repo.updateExam(existingExam);
-            Toast.makeText(this, R.string.msg_exam_updated, Toast.LENGTH_SHORT).show();
+            DbExecutor.runAsync(
+                    () -> repo.updateExam(existingExam),
+                    updated -> finishWithResultToast(R.string.msg_exam_updated)
+            );
         } else {
             Exam newExam = new Exam(name, dateTime, course, location, false);
-            repo.addExam(newExam);
-            Toast.makeText(this, R.string.msg_exam_added, Toast.LENGTH_SHORT).show();
+            DbExecutor.runAsync(
+                    () -> {
+                        repo.addExam(newExam);
+                        return true;
+                    },
+                    added -> finishWithResultToast(R.string.msg_exam_added)
+            );
         }
     }
 
@@ -428,13 +506,29 @@ public class ItemFormActivity extends AppCompatActivity {
             existingTask.setName(name);
             existingTask.setCourse(course);
             existingTask.setDueDateTime(dueDateTime);
-            repo.updateTask(existingTask);
-            Toast.makeText(this, R.string.msg_task_updated, Toast.LENGTH_SHORT).show();
+            DbExecutor.runAsync(
+                    () -> repo.updateTask(existingTask),
+                    updated -> finishWithResultToast(R.string.msg_task_updated)
+            );
         } else {
             WorkTask newTask = new WorkTask(name, dueDateTime, course, false);
-            repo.addTask(newTask);
-            Toast.makeText(this, R.string.msg_task_added, Toast.LENGTH_SHORT).show();
+            DbExecutor.runAsync(
+                    () -> {
+                        repo.addTask(newTask);
+                        return true;
+                    },
+                    added -> finishWithResultToast(R.string.msg_task_added)
+            );
         }
+    }
+
+    private void finishWithResultToast(int toastResId) {
+        if (isFinishing() || isDestroyed()) {
+            return;
+        }
+        Toast.makeText(this, toastResId, Toast.LENGTH_SHORT).show();
+        setResult(RESULT_OK);
+        finish();
     }
 
     private abstract static class SimpleTextWatcher implements TextWatcher {
