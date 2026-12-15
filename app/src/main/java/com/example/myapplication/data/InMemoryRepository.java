@@ -3,6 +3,8 @@ package com.example.myapplication.data;
 import android.content.Context;
 import android.database.sqlite.SQLiteDatabase;
 
+import com.example.myapplication.alarm.DeadlineAlarmScheduler;
+
 import com.example.myapplication.data.local.AssignmentDao;
 import com.example.myapplication.data.local.ClassDao;
 import com.example.myapplication.data.local.ExamDao;
@@ -114,18 +116,38 @@ public class InMemoryRepository {
 
     public synchronized void addAssignment(Assignment assignment) {
         assignmentDao.addAssignment(assignment);
+        if (appContext != null) {
+            DeadlineAlarmScheduler.scheduleAssignmentAlarm(appContext, assignment);
+        }
     }
 
     public synchronized boolean updateAssignment(Assignment updated) {
-        return assignmentDao.updateAssignment(updated);
+        boolean result = assignmentDao.updateAssignment(updated);
+        if (result && appContext != null) {
+            DeadlineAlarmScheduler.scheduleAssignmentAlarm(appContext, updated);
+        }
+        return result;
     }
 
     public synchronized boolean deleteAssignment(long id) {
-        return assignmentDao.deleteAssignment(id);
+        boolean result = assignmentDao.deleteAssignment(id);
+        if (result && appContext != null) {
+            DeadlineAlarmScheduler.cancelAssignmentAlarm(appContext, id);
+        }
+        return result;
     }
 
     public synchronized boolean setAssignmentCompleted(long id, boolean isCompleted) {
-        return assignmentDao.setAssignmentCompleted(id, isCompleted);
+        boolean result = assignmentDao.setAssignmentCompleted(id, isCompleted);
+        if (result && appContext != null) {
+            if (isCompleted) {
+                DeadlineAlarmScheduler.cancelAssignmentAlarm(appContext, id);
+            } else {
+                Assignment assignment = assignmentDao.getAssignmentById(id);
+                DeadlineAlarmScheduler.scheduleAssignmentAlarm(appContext, assignment);
+            }
+        }
+        return result;
     }
 
     // ==========================================
@@ -201,6 +223,11 @@ public class InMemoryRepository {
     // ==========================================
 
     public synchronized void clearAll() {
+        if (appContext != null) {
+            for (Assignment assignment : assignmentDao.getAllAssignments()) {
+                DeadlineAlarmScheduler.cancelAssignmentAlarm(appContext, assignment.getId());
+            }
+        }
         SQLiteDatabase db = dbHelper.getWritableDatabase();
         db.beginTransaction();
         try {

@@ -173,6 +173,15 @@
     <string name="sync_error_server_unreachable">Server tidak terjangkau. Data tetap tersimpan secara lokal.</string>
     <string name="sync_error_failed">Sinkronisasi gagal (kode %1$d)</string>
 
+    <!-- Notifikasi & Alarm Tenggat Tugas -->
+    <string name="notif_channel_deadline_name">Pengingat Tenggat Tugas</string>
+    <string name="notif_channel_deadline_desc">Notifikasi dan alarm saat tugas mencapai jam tenggat waktu</string>
+    <string name="notif_deadline_title">Tenggat Tugas: %1$s</string>
+    <string name="notif_deadline_body_with_course">%1$s • Tenggat %2$s</string>
+    <string name="notif_deadline_body_no_course">Sudah memasuki jam tenggat (%1$s)</string>
+    <string name="notif_action_mark_complete">Tandai Selesai</string>
+    <string name="permission_notification_denied">Izin notifikasi ditolak. Pengingat tenggat tugas tidak dapat ditampilkan.</string>
+
     <!-- Hari Kuliah (dipakai di dialog pilih hari) -->
     <string-array name="days_of_week">
         <item>Senin</item>

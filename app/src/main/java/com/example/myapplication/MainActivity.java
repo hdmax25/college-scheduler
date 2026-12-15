@@ -1,11 +1,18 @@
 package com.example.myapplication;
 
+import android.Manifest;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.widget.Toast;
 
 import androidx.activity.EdgeToEdge;
 import androidx.activity.OnBackPressedCallback;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.ContextCompat;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
@@ -17,8 +24,19 @@ import com.google.android.material.bottomnavigation.BottomNavigationView;
 
 public class MainActivity extends AppCompatActivity {
 
+    public static final String EXTRA_OPEN_TAB = "extra_open_tab";
+
     private MaterialToolbar toolbarMain;
     private BottomNavigationView bottomNavigationView;
+
+    private final ActivityResultLauncher<String> notificationPermissionLauncher = registerForActivityResult(
+            new ActivityResultContracts.RequestPermission(),
+            granted -> {
+                if (!granted && !isFinishing() && !isDestroyed()) {
+                    Toast.makeText(this, R.string.permission_notification_denied, Toast.LENGTH_LONG).show();
+                }
+            }
+    );
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -59,10 +77,15 @@ public class MainActivity extends AppCompatActivity {
             return false;
         });
 
-        // Tetapkan layar awal (Ringkasan) saat pertama kali dibuka
+        // Tetapkan layar awal (Ringkasan) atau tab tujuan dari notifikasi saat pertama kali dibuka
         if (savedInstanceState == null) {
-            bottomNavigationView.setSelectedItemId(R.id.navigation_overview);
+            int initialTab = getIntent() != null
+                    ? getIntent().getIntExtra(EXTRA_OPEN_TAB, R.id.navigation_overview)
+                    : R.id.navigation_overview;
+            bottomNavigationView.setSelectedItemId(initialTab);
         }
+
+        requestNotificationPermissionIfNeeded();
 
         // Tangani tombol Back: kembali ke Ringkasan jika sedang di tab lain agar tidak langsung menutup aplikasi
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
@@ -76,6 +99,26 @@ public class MainActivity extends AppCompatActivity {
                 }
             }
         });
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (intent != null && bottomNavigationView != null) {
+            int targetTab = intent.getIntExtra(EXTRA_OPEN_TAB, -1);
+            if (targetTab != -1) {
+                bottomNavigationView.setSelectedItemId(targetTab);
+            }
+        }
+    }
+
+    private void requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS);
+        }
     }
 
     private void setupToolbarSyncAction() {
